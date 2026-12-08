@@ -26,7 +26,7 @@ except ImportError:
 # PAGE CONFIG & STYLES
 # ==============================================================================
 st.set_page_config(
-    page_title="CoastalPulse AI | India Coastal Climate, AQI & ML Forecaster",
+    page_title="Intelligent Climate and Ocean Data Analytics Dashboard",
     page_icon="🌊",
     layout="wide",
     initial_sidebar_state="expanded",
