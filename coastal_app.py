@@ -6,7 +6,6 @@ import plotly.express as px
 import plotly.graph_objects as go
 import requests
 import streamlit as st
-import streamlit.components.v1 as components
 from sklearn.ensemble import (
     ExtraTreesRegressor,
     HistGradientBoostingRegressor,
@@ -26,7 +25,7 @@ except ImportError:
 # PAGE CONFIG & STYLES
 # ==============================================================================
 st.set_page_config(
-    page_title="Intelligent Climate and Ocean Data Analytics Dashboard",
+    page_title="Intelligent Climate and Ocean Dashboard",
     page_icon="🌊",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -54,32 +53,6 @@ st.markdown(
         background: rgba(255, 255, 255, 0.16);
         color: #e6f9ff;
         margin-bottom: 0.4rem;
-    }
-    .card-crit {
-        background: rgba(239, 68, 68, 0.15);
-        border-left: 5px solid #ef4444;
-        padding: 0.8rem 1rem;
-        border-radius: 8px;
-        margin-bottom: 0.55rem;
-    }
-    .card-warn {
-        background: rgba(245, 158, 11, 0.15);
-        border-left: 5px solid #f59e0b;
-        padding: 0.8rem 1rem;
-        border-radius: 8px;
-        margin-bottom: 0.55rem;
-    }
-    .card-safe {
-        background: rgba(34, 197, 94, 0.15);
-        border-left: 5px solid #22c55e;
-        padding: 0.8rem 1rem;
-        border-radius: 8px;
-        margin-bottom: 0.55rem;
-    }
-    @keyframes pulseAlert {
-        0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55); }
-        70% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
-        100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
     }
     </style>
     """,
@@ -188,150 +161,11 @@ LAGS = [1, 2, 3, 6, 12, 24]
 # ==============================================================================
 st.session_state.setdefault("city_selector", "Mumbai")
 st.session_state.setdefault("last_map_city", None)
-st.session_state.setdefault("ui_alert_log", [])
-st.session_state.setdefault("enable_beep", True)
 
 clicked = get_clicked_city(st.session_state.get("india_coastal_map"), CITY_NAMES)
 if clicked and clicked != st.session_state["last_map_city"]:
     st.session_state["last_map_city"] = clicked
     st.session_state["city_selector"] = clicked
-
-
-# ==============================================================================
-# ON-SCREEN HAZARD ALERT ENGINE (NO EXTERNAL SERVICES)
-# ==============================================================================
-def check_hazards(row: dict, limits: dict) -> list[dict]:
-    alerts = []
-    aqi = float(row.get("US AQI", 50))
-    pm25 = float(row.get("PM2.5 (µg/m³)", 15))
-    sst = float(row.get("SST (°C)", 28.0))
-    anom = float(row.get("SST Anomaly (°C)", 0.0))
-    air = float(row.get("Air Temp (°C)", 29.0))
-    wave = float(row.get("Wave Height (m)", 1.0))
-    wind = float(row.get("Wind (km/h)", 12.0))
-    uv = float(row.get("UV Index", 4.0))
-
-    if aqi >= max(200, limits["aqi"] + 50):
-        alerts.append({
-            "severity": "CRITICAL",
-            "category": "Hazardous Air Quality",
-            "value": f"US AQI {aqi:.0f} | PM2.5: {pm25:.1f} µg/m³",
-            "advice": "Stay at home, keep windows closed, avoid outdoor activity, and wear an N95 mask if stepping outside.",
-        })
-    elif aqi >= limits["aqi"]:
-        alerts.append({
-            "severity": "WARNING",
-            "category": "Poor Air Quality",
-            "value": f"US AQI {aqi:.0f} | PM2.5: {pm25:.1f} µg/m³",
-            "advice": "Limit outdoor exercise. Children, elderly, and asthma patients should stay indoors and be safe.",
-        })
-
-    if sst >= limits["sst"] or anom >= 1.5:
-        alerts.append({
-            "severity": "CRITICAL" if sst >= limits["sst"] + 1.0 else "WARNING",
-            "category": "Marine Heatwave & Coral Stress",
-            "value": f"SST {sst:.2f} °C ({anom:+.2f} °C anomaly)",
-            "advice": "Abnormal ocean warming detected. Monitor coastal reefs and issue marine heatwave advisory.",
-        })
-
-    if wave >= limits["wave"]:
-        alerts.append({
-            "severity": "CRITICAL" if wave >= limits["wave"] + 0.8 else "WARNING",
-            "category": "Rough Sea & High Swell",
-            "value": f"Wave Height {wave:.2f} m",
-            "advice": "Hazardous surf and strong rip currents. Halt small fishing boats, ferry rides, and beach swimming.",
-        })
-
-    if wind >= limits["wind"]:
-        alerts.append({
-            "severity": "CRITICAL" if wind >= limits["wind"] + 15 else "WARNING",
-            "category": "High Coastal Winds",
-            "value": f"Wind Speed {wind:.1f} km/h",
-            "advice": "Strong gusts near the coastline. Stay indoors, secure outdoor items, and avoid open beaches.",
-        })
-
-    if air >= limits["air_temp"]:
-        alerts.append({
-            "severity": "WARNING",
-            "category": "Extreme Coastal Heat",
-            "value": f"Air Temp {air:.1f} °C",
-            "advice": "High heat stress. Drink plenty of water and stay indoors between 12 PM and 4 PM.",
-        })
-
-    if uv >= 8.0:
-        alerts.append({
-            "severity": "WARNING",
-            "category": "Very High UV Index",
-            "value": f"UV Index {uv:.1f}",
-            "advice": "Use SPF 50+ sunscreen, sunglasses, and protective clothing when outdoors.",
-        })
-    return alerts
-
-
-def play_warning_chime():
-    components.html(
-        """
-        <script>
-        try {
-            const ctx = new (window.AudioContext || window.webkitAudioContext)();
-            [880, 660].forEach((freq, idx) => {
-                const osc = ctx.createOscillator();
-                const gain = ctx.createGain();
-                osc.type = "sine";
-                osc.frequency.value = freq;
-                gain.gain.setValueAtTime(0.14, ctx.currentTime + idx * 0.22);
-                gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.22 + 0.18);
-                osc.connect(gain);
-                gain.connect(ctx.destination);
-                osc.start(ctx.currentTime + idx * 0.22);
-                osc.stop(ctx.currentTime + idx * 0.22 + 0.18);
-            });
-        } catch (e) {}
-        </script>
-        """,
-        height=0,
-        width=0,
-    )
-
-
-def render_top_banner(city: str, alerts: list[dict]):
-    if not alerts:
-        return
-    is_crit = any(a["severity"] == "CRITICAL" for a in alerts)
-    border_c = "#ef4444" if is_crit else "#f59e0b"
-    bg_c = "rgba(239, 68, 68, 0.18)" if is_crit else "rgba(245, 158, 11, 0.18)"
-    title = f"🚨 CRITICAL SAFETY ALERT — {city.upper()}" if is_crit else f"⚠️ COASTAL WEATHER & AQI WARNING — {city.upper()}"
-    items = "".join(f"<li style='margin:4px 0;'><b>{a['category']} ({a['value']}):</b> {a['advice']}</li>" for a in alerts)
-    anim = "pulseAlert 2s infinite" if is_crit else "none"
-    st.markdown(
-        f"""
-        <div style="background:{bg_c}; border:2px solid {border_c}; border-left:8px solid {border_c};
-                    border-radius:10px; padding:0.95rem 1.2rem; margin-bottom:1rem; animation:{anim};">
-            <div style="font-size:1.08rem; font-weight:700; margin-bottom:0.35rem;">{title}</div>
-            <ul style="margin:0; padding-left:1.2rem;">{items}</ul>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-
-def open_alert_modal(city: str, alerts: list[dict]):
-    if not alerts or not hasattr(st, "dialog"):
-        return
-    sig = f"{city}|" + "|".join(f"{a['category']}:{a['severity']}:{a['value']}" for a in alerts)
-    if st.session_state.get("acked_alert_sig") == sig:
-        return
-
-    @st.dialog(f"🚨 Safety Alert — {city}")
-    def _modal():
-        for a in alerts:
-            msg = f"**{a['category']} ({a['value']})**\n\n{a['advice']}"
-            st.error(msg) if a["severity"] == "CRITICAL" else st.warning(msg)
-        if st.button("I Understand — Dismiss Alert", type="primary"):
-            st.session_state["acked_alert_sig"] = sig
-            st.rerun()
-
-    _modal()
 
 
 # ==============================================================================
@@ -434,8 +268,25 @@ def fetch_station_history(lat: float, lon: float, past_days: int = 60) -> pd.Dat
 
 
 # ==============================================================================
-# CLASSICAL ML SUITE (BAGGING + BOOSTING + HYBRID BLEND — ZERO DEEP LEARNING)
+# CLASSICAL ML SUITE (DELTA-TARGET BAGGING + BOOSTING + HYBRID — ZERO DL)
 # ==============================================================================
+class DeltaTargetModel:
+    """Predicts 1-hour change (y_t - y_{t-1}) so tree models handle seasonal shifts cleanly."""
+
+    def __init__(self, estimator):
+        self.est = estimator
+        self.lag1_cols = [f"{c}_lag_1" for c in TARGETS]
+
+    def fit(self, X: pd.DataFrame, y: pd.DataFrame):
+        base = X[self.lag1_cols].to_numpy()
+        self.est.fit(X, y.to_numpy() - base)
+        return self
+
+    def predict(self, X: pd.DataFrame):
+        base = X[self.lag1_cols].to_numpy()
+        return base + self.est.predict(X)
+
+
 class HybridEnsemble:
     def __init__(self, boost_mdl, bag_mdl, w_boost: float = 0.55):
         self.boost_mdl, self.bag_mdl, self.w_boost = boost_mdl, bag_mdl, w_boost
@@ -483,20 +334,24 @@ def train_ensembles(city: str, df: pd.DataFrame):
 
     models = {}
     if HAS_XGB:
-        models["XGBoost (Boosting)"] = MultiOutputRegressor(
-            XGBRegressor(n_estimators=160, max_depth=5, learning_rate=0.05, subsample=0.85, colsample_bytree=0.85, reg_lambda=1.5, random_state=42, n_jobs=-1)
+        models["XGBoost (Boosting)"] = DeltaTargetModel(
+            MultiOutputRegressor(
+                XGBRegressor(n_estimators=160, max_depth=5, learning_rate=0.05, subsample=0.85, colsample_bytree=0.85, reg_lambda=1.5, random_state=42, n_jobs=-1)
+            )
         ).fit(X_tr, y_tr)
 
-    models["HistGradientBoosting (Boosting)"] = MultiOutputRegressor(
-        HistGradientBoostingRegressor(max_iter=150, max_depth=6, learning_rate=0.06, l2_regularization=1.0, random_state=42)
+    models["HistGradientBoosting (Boosting)"] = DeltaTargetModel(
+        MultiOutputRegressor(
+            HistGradientBoostingRegressor(max_iter=150, max_depth=6, learning_rate=0.06, l2_regularization=1.0, random_state=42)
+        )
     ).fit(X_tr, y_tr)
 
-    models["Extra Trees (Bagging)"] = ExtraTreesRegressor(
-        n_estimators=120, max_depth=16, min_samples_leaf=2, random_state=42, n_jobs=-1
+    models["Extra Trees (Bagging)"] = DeltaTargetModel(
+        ExtraTreesRegressor(n_estimators=120, max_depth=16, min_samples_leaf=2, random_state=42, n_jobs=-1)
     ).fit(X_tr, y_tr)
 
-    models["Random Forest (Bagging)"] = RandomForestRegressor(
-        n_estimators=100, max_depth=14, min_samples_leaf=2, random_state=42, n_jobs=-1
+    models["Random Forest (Bagging)"] = DeltaTargetModel(
+        RandomForestRegressor(n_estimators=100, max_depth=14, min_samples_leaf=2, random_state=42, n_jobs=-1)
     ).fit(X_tr, y_tr)
 
     top_boost = models["XGBoost (Boosting)"] if HAS_XGB else models["HistGradientBoosting (Boosting)"]
@@ -519,7 +374,7 @@ def train_ensembles(city: str, df: pd.DataFrame):
         })
 
     summary_df = pd.DataFrame(summary).sort_values("Avg R² Score", ascending=False).reset_index(drop=True)
-    raw_imp = models["XGBoost (Boosting)"].estimators_[0].feature_importances_ if HAS_XGB else models["Extra Trees (Bagging)"].feature_importances_
+    raw_imp = models["XGBoost (Boosting)"].est.estimators_[0].feature_importances_ if HAS_XGB else models["Extra Trees (Bagging)"].est.feature_importances_
     s_imp = pd.Series(raw_imp, index=fcols)
     grp_imp = {LABELS[c]: float(s_imp[[k for k in fcols if k.startswith(c)]].sum()) for c in TARGETS}
     grp_imp["Diurnal & Seasonal Cycles"] = float(s_imp[["hour_sin", "hour_cos", "doy_sin", "doy_cos"]].sum())
@@ -561,22 +416,20 @@ def forecast_steps(df: pd.DataFrame, model, fcols: list, hours: int) -> pd.DataF
     return pd.DataFrame(out)
 
 
-def build_report_html(row: dict, alerts: list[dict], summary_df: pd.DataFrame, metrics_df: pd.DataFrame) -> str:
-    al_html = "".join(f"<li><b>[{a['severity']}] {a['category']}</b> ({a['value']}): {a['advice']}</li>" for a in alerts) or "<li><b>[SAFE]</b> All monitored parameters are within safe limits.</li>"
+def build_report_html(row: dict, summary_df: pd.DataFrame, metrics_df: pd.DataFrame) -> str:
     return f"""
-    <html><head><meta charset='utf-8'><title>CoastalPulse Report - {row['City']}</title>
+    <html><head><meta charset='utf-8'><title>Intelligent Climate and Ocean Dashboard - {row['City']}</title>
     <style>body{{font-family:Segoe UI,Arial,sans-serif;max-width:900px;margin:24px auto;color:#1e293b;}}
     h1,h2{{color:#0b486b;}} table{{border-collapse:collapse;width:100%;margin:12px 0;}}
     th,td{{border:1px solid #cbd5e1;padding:8px;text-align:left;}} th{{background:#f1f5f9;}}</style></head><body>
-    <h1>🌊 CoastalPulse AI — Climate, Ocean, AQI & ML Report</h1>
+    <h1>🌊 Intelligent Climate and Ocean Dashboard — Assessment Report</h1>
     <p><b>Station:</b> {row['City']}, {row['State']} ({row['Coast']}) | <b>Generated:</b> {datetime.datetime.now():%Y-%m-%d %H:%M}</p>
     <h2>1. Live Coastal Telemetry</h2>
     <table><tr><th>Air Temp</th><th>SST</th><th>US AQI</th><th>PM2.5</th><th>Wave</th><th>Wind</th><th>Humidity</th><th>Pressure</th></tr>
     <tr><td>{row['Air Temp (°C)']} °C</td><td>{row['SST (°C)']} °C</td><td>{row['US AQI']:.0f}</td><td>{row['PM2.5 (µg/m³)']} µg/m³</td>
     <td>{row['Wave Height (m)']} m</td><td>{row['Wind (km/h)']} km/h</td><td>{row['Humidity (%)']:.0f}%</td><td>{row['Pressure (hPa)']} hPa</td></tr></table>
-    <h2>2. Active Safety Alerts</h2><ul>{al_html}</ul>
-    <h2>3. Ensemble ML Benchmark (Bagging vs. Boosting)</h2>{summary_df.to_html(index=False)}
-    <h2>4. Per-Component Forecast Metrics</h2>{metrics_df.to_html(index=False)}</body></html>
+    <h2>2. Ensemble ML Benchmark (Bagging vs. Boosting)</h2>{summary_df.to_html(index=False)}
+    <h2>3. Per-Component Forecast Metrics</h2>{metrics_df.to_html(index=False)}</body></html>
     """
 
 
@@ -589,65 +442,17 @@ with st.sidebar:
     horizon = st.slider("ML Forecast Horizon (Hours)", 12, 72, 48, 6)
 
     st.divider()
-    st.markdown("### 🚨 On-Screen Alert Thresholds")
-    limits = {
-        "aqi": st.slider("US AQI Alert Limit", 50, 250, 120, 10),
-        "sst": st.slider("Marine Heatwave SST Limit (°C)", 27.5, 32.0, 29.8, 0.2),
-        "wave": st.slider("Rough Sea Wave Limit (m)", 1.0, 4.0, 2.0, 0.2),
-        "wind": st.slider("High Wind Limit (km/h)", 15, 65, 32, 2),
-        "air_temp": st.slider("Heatwave Air Temp Limit (°C)", 30, 45, 36, 1),
-    }
-
-    st.divider()
-    demo_spike = st.toggle("🧪 Viva Demo: Simulate High AQI & Storm Spike", value=False)
     if st.button("🔄 Refresh Live Open-Meteo Feeds"):
         st.cache_data.clear()
         st.rerun()
 
 
 # ==============================================================================
-# LOAD LIVE DATA & FIRE ON-SCREEN ALERTS
+# LOAD LIVE DATA
 # ==============================================================================
 live_df, is_live = fetch_all_stations(STATIONS)
-
-if demo_spike:
-    m = live_df["City"] == selected_city
-    live_df.loc[m, ["US AQI", "PM2.5 (µg/m³)", "Wave Height (m)", "Wind (km/h)"]] = [235.0, 162.4, 2.95, 44.0]
-    live_df.loc[m, "SST (°C)"] = round(float(live_df.loc[m, "SST (°C)"].iloc[0]) + 1.8, 2)
-    live_df.loc[m, "SST Anomaly (°C)"] = round(float(live_df.loc[m, "SST Anomaly (°C)"].iloc[0]) + 1.8, 2)
-
-alerts_by_city, statuses, counts = {}, [], []
-for _, r in live_df.iterrows():
-    al = check_hazards(r.to_dict(), limits)
-    alerts_by_city[r["City"]] = al
-    counts.append(len(al))
-    statuses.append("🔴 Critical Alert" if any(a["severity"] == "CRITICAL" for a in al) else ("🟠 Warning" if al else "🟢 Safe"))
-
-live_df["Alert Status"] = statuses
-live_df["Active Alerts"] = counts
-
 station_meta = next(s for s in STATIONS if s["City"] == selected_city)
 city_row = live_df[live_df["City"] == selected_city].iloc[0].to_dict()
-city_alerts = alerts_by_city[selected_city]
-
-# Log & fire UI-native alerts (Toast + Chime + Popup Modal + Top Banner)
-if city_alerts:
-    now_t = datetime.datetime.now().strftime("%H:%M:%S")
-    seen = {e["_k"] for e in st.session_state["ui_alert_log"]}
-    for a in city_alerts:
-        ek = f"{selected_city}|{a['category']}|{a['value']}"
-        if ek not in seen:
-            st.session_state["ui_alert_log"].insert(0, {
-                "_k": ek, "Time": now_t, "City": selected_city, "Severity": a["severity"],
-                "Hazard": a["category"], "Reading": a["value"], "Safety Action": a["advice"],
-            })
-    for a in city_alerts[:2]:
-        st.toast(f"{a['category']} in {selected_city}: {a['advice']}", icon="🚨" if a["severity"] == "CRITICAL" else "⚠️")
-    if any(a["severity"] == "CRITICAL" for a in city_alerts) and st.session_state["enable_beep"]:
-        play_warning_chime()
-    open_alert_modal(selected_city, city_alerts)
-
-render_top_banner(selected_city, city_alerts)
 
 
 # ==============================================================================
@@ -658,8 +463,8 @@ st.markdown(
     f"""
     <div class="hero-box">
         <div class="pill">● {badge} · {len(STATIONS)} INDIAN COASTAL STATIONS · CLICK MAP TO INSPECT</div>
-        <h1>🌊 CoastalPulse AI — India Coastal Monitor, Safety Alerts & ML Forecaster</h1>
-        <p>Click any coastal city on the map to fetch live ocean, weather, and air quality telemetry, trigger on-screen citizen safety alerts, and run Bagging & Boosting ML forecasts.</p>
+        <h1>🌊 Intelligent Climate and Ocean Dashboard</h1>
+        <p>Click any coastal city on the India map to fetch real-time ocean, weather, and air quality telemetry and run Bagging & Boosting ML forecasts.</p>
     </div>
     """,
     unsafe_allow_html=True,
@@ -680,15 +485,14 @@ with k4:
         st.metric("Current US AQI", f"{city_row['US AQI']:.0f}", f"PM2.5: {city_row['PM2.5 (µg/m³)']} µg/m³", delta_color="inverse")
 with k5:
     with st.container(border=True):
-        st.metric("Cities Under Alert", f"{int((live_df['Active Alerts'] > 0).sum())} / {len(live_df)}", "Across India Coast", delta_color="inverse")
+        st.metric("Wave Height", f"{city_row['Wave Height (m)']:.2f} m", f"Wind {city_row['Wind (km/h)']:.1f} km/h")
 
 
 # ==============================================================================
-# 4-TAB INTERFACE
+# 3-TAB INTERFACE
 # ==============================================================================
-tab_map, tab_alerts, tab_ml, tab_bench = st.tabs([
+tab_map, tab_ml, tab_bench = st.tabs([
     "🗺️ Interactive India Map",
-    "🚨 On-Screen Alert Center",
     "📈 ML Forecast (Bagging & Boosting)",
     "🧠 Benchmarks (MAE / RMSE / R²) & Reports",
 ])
@@ -698,46 +502,38 @@ with tab_map:
     left, right = st.columns([1.45, 1])
     with left:
         st.subheader("Click Any Coastal City on the Map to Fetch Live Parameters")
-        color_by = st.radio("Color Markers By:", ["Alert Status", "SST (°C)", "US AQI", "Air Temp (°C)"], horizontal=True)
+        color_by = st.radio("Color Markers By:", ["SST (°C)", "Air Temp (°C)", "US AQI", "Wave Height (m)"], horizontal=True)
         mdf = live_df.copy()
         mdf["Size"] = np.where(mdf["City"] == selected_city, 22, 13)
 
         mkw = dict(
             lat="lat", lon="lon", size="Size", size_max=22, hover_name="City", custom_data=["City"],
-            hover_data={"State": True, "Air Temp (°C)": True, "SST (°C)": True, "US AQI": True, "Wave Height (m)": True, "Wind (km/h)": True, "Alert Status": True, "lat": False, "lon": False, "Size": False},
+            color=color_by, color_continuous_scale="Turbo",
+            hover_data={"State": True, "Air Temp (°C)": True, "SST (°C)": True, "US AQI": True, "Wave Height (m)": True, "Wind (km/h)": True, "lat": False, "lon": False, "Size": False},
             zoom=4.0, center={"lat": 15.2, "lon": 80.2}, height=490,
         )
-        if color_by == "Alert Status":
-            mkw["color"] = "Alert Status"
-            mkw["color_discrete_map"] = {"🟢 Safe": "#22c55e", "🟠 Warning": "#f59e0b", "🔴 Critical Alert": "#ef4444"}
-        else:
-            mkw["color"], mkw["color_continuous_scale"] = color_by, "Turbo"
 
         fig_map = px.scatter_map(mdf, map_style="open-street-map", **mkw) if hasattr(px, "scatter_map") else px.scatter_mapbox(mdf, mapbox_style="open-street-map", **mkw)
         fig_map.update_layout(margin={"r": 0, "t": 0, "l": 0, "b": 0}, clickmode="event+select")
         show_clickable_map(fig_map, key="india_coastal_map")
-        st.caption("Click any dot on the map to immediately switch the active coastal station and update all telemetry, alerts, and ML forecasts.")
+        st.caption("Click any dot on the map to immediately switch the active coastal station and update all telemetry and ML forecasts.")
 
     with right:
         st.subheader(f"📍 Live Telemetry — {selected_city}")
         st.caption(f"{city_row['State']} · {city_row['Coast']} · ({city_row['lat']}°N, {city_row['lon']}°E)")
-        if city_alerts:
-            for a in city_alerts:
-                cls = "card-crit" if a["severity"] == "CRITICAL" else "card-warn"
-                st.markdown(f"<div class='{cls}'><b>{a['severity']} — {a['category']}</b> ({a['value']})<br/>{a['advice']}</div>", unsafe_allow_html=True)
-        else:
-            st.markdown(f"<div class='card-safe'><b>🟢 ALL CLEAR — {selected_city}</b><br/>Air quality, sea temperature, waves, and winds are within safe thresholds.</div>", unsafe_allow_html=True)
 
         c_a, c_b = st.columns(2)
         with c_a:
             with st.container(border=True):
                 st.metric("Sea Surface Temp", f"{city_row['SST (°C)']:.2f} °C")
+                st.metric("SST Anomaly", f"{city_row['SST Anomaly (°C)']:+.2f} °C")
                 st.metric("Wave Height", f"{city_row['Wave Height (m)']:.2f} m")
                 st.metric("Ocean Current", f"{city_row['Ocean Current (m/s)']:.2f} m/s")
                 st.metric("Pressure", f"{city_row['Pressure (hPa)']:.1f} hPa")
         with c_b:
             with st.container(border=True):
                 st.metric("Air Temperature", f"{city_row['Air Temp (°C)']:.1f} °C")
+                st.metric("Relative Humidity", f"{city_row['Humidity (%)']:.0f} %")
                 st.metric("Wind Speed", f"{city_row['Wind (km/h)']:.1f} km/h")
                 st.metric("US AQI / PM10", f"{city_row['US AQI']:.0f} / {city_row['PM10 (µg/m³)']} µg/m³")
                 st.metric("UV Index", f"{city_row['UV Index']:.1f}")
@@ -747,57 +543,13 @@ with tab_map:
     show_table(live_df.drop(columns=["lat", "lon"]))
 
 
-# --- TAB 2: ON-SCREEN ALERT CENTER ---
-with tab_alerts:
-    st.subheader("🚨 Live Nationwide Coastal Hazard & Air Quality Advisories")
-    all_rows = [
-        {"City": c, "Severity": a["severity"], "Hazard": a["category"], "Measured": a["value"], "Safety Advisory": a["advice"]}
-        for c, alist in alerts_by_city.items() for a in alist
-    ]
-    if all_rows:
-        st.error(f"⚠️ {len(all_rows)} active safety alert(s) detected across India's coastline.")
-        show_table(pd.DataFrame(all_rows))
-    else:
-        st.success("✅ All 15 monitored coastal cities are currently within safe environmental limits.")
-
-    st.divider()
-    ac1, ac2 = st.columns([1.15, 1])
-    with ac1:
-        st.markdown(f"**📢 Active Citizen Advisory — {selected_city}**")
-        if city_alerts:
-            for a in city_alerts:
-                cls = "card-crit" if a["severity"] == "CRITICAL" else "card-warn"
-                st.markdown(f"<div class='{cls}'><b>[{a['severity']}] {a['category']}</b> ({a['value']})<br/>{a['advice']}</div>", unsafe_allow_html=True)
-        else:
-            st.markdown(f"<div class='card-safe'><b>🟢 SAFE STATUS — {selected_city}</b><br/>US AQI ({city_row['US AQI']:.0f}), SST ({city_row['SST (°C)']:.2f} °C), and sea conditions are normal.</div>", unsafe_allow_html=True)
-
-    with ac2:
-        st.markdown("**🔔 In-App Alert Controls**")
-        st.toggle("Enable Critical Alert Chime (Browser Audio)", key="enable_beep")
-        b1, b2 = st.columns(2)
-        with b1:
-            if st.button("🔔 Re-Open Popup Alert"):
-                st.session_state["acked_alert_sig"] = None
-                st.rerun()
-        with b2:
-            if st.button("🧹 Clear Alert Log"):
-                st.session_state["ui_alert_log"] = []
-                st.rerun()
-
-        st.markdown("**📜 Session Alert Log (Triggered On-Screen)**")
-        if st.session_state["ui_alert_log"]:
-            show_table(pd.DataFrame(st.session_state["ui_alert_log"]).drop(columns=["_k"]))
-        else:
-            st.info("No alerts logged yet. Turn on 'Viva Demo' in the sidebar to test the live popup, banner, and sound chime.")
-
-
 # --- TRAIN CLASSICAL ML SUITE FOR SELECTED CITY ---
 with st.spinner(f"Loading 60-day history & training Bagging + Boosting ML models for {selected_city}..."):
     hist_df = fetch_station_history(station_meta["lat"], station_meta["lon"], past_days=60)
     suite = train_ensembles(selected_city, hist_df)
 
 
-# --- TAB 3: ML MULTI-VARIABLE FORECASTER ---
+# --- TAB 2: ML MULTI-VARIABLE FORECASTER ---
 with tab_ml:
     st.subheader(f"📈 {horizon}-Hour Multi-Variable ML Forecast — {selected_city}")
     c_mod, c_var = st.columns([1.2, 2])
@@ -822,17 +574,6 @@ with tab_ml:
         with st.container(border=True):
             st.metric("Max Forecast Wind", f"{fc_df['wind_speed_10m'].max():.1f} km/h", f"Min Press {fc_df['surface_pressure'].min():.1f} hPa")
 
-    pred_hazards = check_hazards({
-        "US AQI": city_row["US AQI"], "PM2.5 (µg/m³)": city_row["PM2.5 (µg/m³)"], "UV Index": city_row["UV Index"],
-        "SST (°C)": float(fc_df["sea_surface_temperature"].max()),
-        "SST Anomaly (°C)": float(fc_df["sea_surface_temperature"].max() - station_meta["base_sst"]),
-        "Air Temp (°C)": float(fc_df["temperature_2m"].max()),
-        "Wave Height (m)": float(fc_df["wave_height"].max()),
-        "Wind (km/h)": float(fc_df["wind_speed_10m"].max()),
-    }, limits)
-    if pred_hazards:
-        st.warning(f"🔮 **Predictive Early Warning ({horizon}h Ahead):** {len(pred_hazards)} potential threshold breach(es) forecasted for {selected_city}.")
-
     p48 = hist_df.tail(48).assign(Series="Observed (Past 48h)")
     fcp = fc_df.assign(Series=f"ML Forecast ({chosen_model})")
     comb = pd.concat([p48, fcp], ignore_index=True)
@@ -846,7 +587,7 @@ with tab_ml:
                 show_chart(fig)
 
 
-# --- TAB 4: BENCHMARKS, VALIDATION CURVES & REPORT EXPORTS ---
+# --- TAB 3: BENCHMARKS, VALIDATION CURVES & REPORT EXPORTS ---
 with tab_bench:
     st.subheader(f"🧠 Bagging vs. Boosting Benchmarks — {selected_city} (Chronological 80/20 Split)")
     show_table(suite["summary"])
@@ -883,10 +624,10 @@ with tab_bench:
 
     st.divider()
     st.subheader("⬇️ Export Reports & Datasets")
-    html_rep = build_report_html(city_row, city_alerts, suite["summary"], sel_tbl)
+    html_rep = build_report_html(city_row, suite["summary"], sel_tbl)
     e1, e2, e3 = st.columns(3)
     with e1:
-        st.download_button("📄 Printable Risk & ML Report (HTML -> PDF)", html_rep.encode("utf-8"), f"coastalpulse_{selected_city.lower().replace(' ', '_')}.html", "text/html")
+        st.download_button("📄 Printable Climate & ML Report (HTML -> PDF)", html_rep.encode("utf-8"), f"climate_ocean_report_{selected_city.lower().replace(' ', '_')}.html", "text/html")
     with e2:
         st.download_button("📊 All-India Live Telemetry (CSV)", live_df.to_csv(index=False).encode("utf-8"), "india_coastal_telemetry.csv", "text/csv")
     with e3:
